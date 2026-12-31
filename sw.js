@@ -3,7 +3,7 @@
 // A new release is picked up in the background and shows the next time the app is opened.
 // All apps share one origin on GitHub Pages, so cache names are prefixed per app.
 const PREFIX = 'levl-';
-const VERSION = 'b6b6bf5a1e';
+const VERSION = '52ed57bba0';
 const CACHE = PREFIX + VERSION;
 const FILES = [
   './',

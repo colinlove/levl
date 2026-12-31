@@ -175,6 +175,17 @@
     };
   }
 
+  // Convert a direction in device axes to screen right/up.
+  function toScreenAxes(x, y) {
+    const angle = screen.orientation?.angle ?? window.orientation ?? 0;
+    switch ((angle + 360) % 360) {
+      case 90: return [-y, x];  // turned anticlockwise, top of device to the left
+      case 180: return [-x, -y];
+      case 270: return [y, -x]; // turned clockwise, top of device to the right
+      default: return [x, y];
+    }
+  }
+
   // --- Animation & Render Loop ---
   function updateUI() {
     // Smooth incoming sensor angles with low-pass filter
@@ -205,8 +216,11 @@
       // Map roll (X) and pitch (Y) to bullseye pixel coordinates
       // 10 degrees fills the outer radius
       const scale = BULLSEYE_RADIUS / 10;
-      let bx = effGamma * scale;
-      let by = -effBeta * scale;
+      // Like a real bubble it moves to the raised side. Sensor axes are fixed to the
+      // device, so turn them to match the way the screen is currently rotated.
+      const [right, up] = toScreenAxes(-effGamma, effBeta);
+      let bx = right * scale;
+      let by = -up * scale;
 
       // Clamp bubble to outer ring boundary
       const dist = Math.sqrt(bx * bx + by * by);
@@ -231,11 +245,11 @@
 
       // Bubble position along 1D tube (-10° to +10° travel)
       const maxEdgeTravelDeg = 8;
-      const tx = Math.max(-TUBE_HALF_WIDTH, Math.min(TUBE_HALF_WIDTH, (-physics.edgeDiffAngle / maxEdgeTravelDeg) * TUBE_HALF_WIDTH));
+      const tx = Math.max(-TUBE_HALF_WIDTH, Math.min(TUBE_HALF_WIDTH, (physics.edgeDiffAngle / maxEdgeTravelDeg) * TUBE_HALF_WIDTH));
       edgeBubble.style.transform = `translateX(${tx.toFixed(1)}px)`;
 
       // Horizon line tilt indicator
-      edgeHorizonLine.style.transform = `rotate(${(-physics.edgeDiffAngle).toFixed(1)}deg)`;
+      edgeHorizonLine.style.transform = `rotate(${physics.edgeDiffAngle.toFixed(1)}deg)`;
 
       // Sub readout shows tilt relative to vertical
       pitchVal.textContent = effBeta.toFixed(1) + '°';
@@ -319,7 +333,7 @@
     const dy = (e.clientY - cy) / (rect.height / 2);
 
     // Simulate gamma and beta (-10° to 10°)
-    rawGamma = Math.max(-15, Math.min(15, dx * 8));
+    rawGamma = Math.max(-15, Math.min(15, -dx * 8)); // bubble follows the pointer
     rawBeta = Math.max(-15, Math.min(15, -dy * 8));
   }
 
