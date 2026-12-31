@@ -115,7 +115,7 @@
   }
 
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && !wakeLock) {
+    if (document.visibilityState === 'visible' && (!wakeLock || wakeLock.released)) {
       requestWakeLock();
     }
   });
@@ -242,6 +242,8 @@
       rollVal.textContent = (physics.edgeDiffAngle >= 0 ? '+' : '') + physics.edgeDiffAngle.toFixed(1) + '°';
     }
 
+    if (!hasSensorData) modeIndicator.textContent = 'NO SENSOR DATA';
+
     // Format single decimal place readout (e.g., 0.0°)
     degreeVal.textContent = displayedAngle.toFixed(1);
 
@@ -262,62 +264,54 @@
   }
 
   // --- Sensor Orientation Handler ---
+  // Some browsers (iOS, and possibly newer others) only send readings after a
+  // permission request made from a tap.
+  const needsPermission = typeof DeviceOrientationEvent !== 'undefined' &&
+    typeof DeviceOrientationEvent.requestPermission === 'function';
+  let hasSensorData = false;
+
   function onDeviceOrientation(e) {
-    if (e.beta !== null && e.gamma !== null) {
-      rawBeta = e.beta;
-      rawGamma = e.gamma;
-    }
-  }
-
-  // --- Permission & Sensor Setup ---
-  async function requestSensorAccess() {
-    initAudio();
-    requestWakeLock();
-
-    // Check for iOS 13+ permission API
-    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-      try {
-        const permissionState = await DeviceOrientationEvent.requestPermission();
-        if (permissionState === 'granted') {
-          window.addEventListener('deviceorientation', onDeviceOrientation, true);
-          permOverlay.classList.add('hidden');
-        } else {
-          showToast('Motion permission denied');
-        }
-      } catch (err) {
-        console.error('Permission error:', err);
-        permOverlay.classList.add('hidden');
-      }
-    } else {
-      // Standard Android / modern browser
-      window.addEventListener('deviceorientation', onDeviceOrientation, true);
+    if (e.beta === null || e.gamma === null) return;
+    rawBeta = e.beta;
+    rawGamma = e.gamma;
+    if (!hasSensorData) {
+      hasSensorData = true;
       permOverlay.classList.add('hidden');
     }
   }
 
-  // Auto-dismiss permission if deviceorientation fires right away
-  function testSensorAvailability() {
-    let fired = false;
-    function testListener(e) {
-      if (e.beta !== null || e.gamma !== null) {
-        fired = true;
-        permOverlay.classList.add('hidden');
-        window.removeEventListener('deviceorientation', testListener);
+  // --- Permission & Sensor Setup ---
+  function startSensors() {
+    window.addEventListener('deviceorientation', onDeviceOrientation, true);
+  }
+
+  async function requestSensorAccess() {
+    initAudio();
+    requestWakeLock();
+
+    if (needsPermission) {
+      try {
+        if (await DeviceOrientationEvent.requestPermission() !== 'granted') {
+          showToast('Motion permission denied');
+          return;
+        }
+      } catch (err) {
+        console.error('Permission error:', err);
+        showToast('Could not request motion access');
+        return;
       }
     }
-    window.addEventListener('deviceorientation', testListener);
+    startSensors();
+    permOverlay.classList.add('hidden');
     setTimeout(() => {
-      window.removeEventListener('deviceorientation', testListener);
-      // If not fired and not iOS, allow click to dismiss
-      if (!fired && !(typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function')) {
-        // Desktop or unsupported - allow preview mode
-      }
-    }, 1200);
+      if (!hasSensorData) showToast('No motion sensor data');
+    }, 1500);
   }
 
   // --- Desktop / Mouse Simulation ---
   let isPointerDown = false;
   function handlePointerTilt(e) {
+    if (hasSensorData) return; // a touch must not override a real sensor
     const rect = levelStage.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
@@ -330,6 +324,7 @@
   }
 
   window.addEventListener('pointerdown', (e) => {
+    initAudio(); // browsers only allow sound after a touch
     // If clicking outside overlay
     if (!permOverlay.classList.contains('hidden') && e.target === enableSensorsBtn) return;
     isPointerDown = true;
@@ -342,6 +337,7 @@
 
   window.addEventListener('pointerup', () => {
     isPointerDown = false;
+    if (hasSensorData) return;
     // Slowly return to 0 when released on desktop
     rawGamma = 0;
     rawBeta = 0;
@@ -412,8 +408,27 @@
     }
   });
 
+  // --- QR code linking to this app ---
+  const qrDialog = document.getElementById('qr');
+
+  document.getElementById('qr-btn').addEventListener('click', () => {
+    // A file:// address is no use to another device, so fall back to the published one.
+    const url = location.protocol === 'file:' ? 'https://colinlove.github.io/levl/' : location.href.split(/[?#]/)[0];
+    const code = qrcode(0, 'M');
+    code.addData(url);
+    code.make();
+    document.getElementById('qr-code').innerHTML = code.createSvgTag({ scalable: true, margin: 0 });
+    document.getElementById('qr-url').textContent = url;
+    qrDialog.showModal();
+  });
+  // A tap on the dimmed area around the card closes it.
+  qrDialog.addEventListener('click', (e) => { if (e.target === qrDialog) qrDialog.close(); });
+
   // --- Initialization ---
-  testSensorAvailability();
+  // Listen straight away: where no permission is needed, readings arrive at once
+  // and dismiss the overlay. Elsewhere they start after the button is tapped.
+  startSensors();
+  requestWakeLock();
   hapticBtn.classList.add('active'); // active by default
   requestAnimationFrame(updateUI);
 

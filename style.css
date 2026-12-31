@@ -666,3 +666,20 @@ body.is-level .mode-indicator {
   transform: translateX(-50%) translateY(0);
   opacity: 1;
 }
+
+/* QR code: always black on white so that any phone can scan it. */
+#qr {
+  margin: auto;
+  width: min(340px, calc(100vw - 32px), calc(100vh - 140px));
+  padding: 20px;
+  border: none;
+  border-radius: 22px;
+  background: #ffffff;
+  color: #0f172a;
+  text-align: center;
+}
+
+#qr::backdrop { background: rgba(0, 0, 0, 0.7); }
+#qr-code svg { display: block; width: 100%; height: auto; }
+#qr-url { margin: 12px 0; font-size: 0.75rem; word-break: break-all; }
+#qr button { width: 100%; min-height: 44px; border: none; border-radius: 14px; background: #e2e8f0; color: #0f172a; font: inherit; }
